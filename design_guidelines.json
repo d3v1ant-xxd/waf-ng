@@ -1,0 +1,220 @@
+{
+  "project_name": "WAF Lab - Modular Reverse-Proxy & SOC Console",
+  "app_type": "dashboard",
+  "theme": "dark",
+  "design_archetype": "SOC High-Density Tactical / Swiss Tech",
+  "emotional_tone": "Precise, surgical, authoritative security-operations console. Utilitarian, calm, dark neutral base where amber, emerald, and crimson stand out as telemetry signals.",
+  "typography": {
+    "fonts": {
+      "display_and_headings": "IBM Plex Sans, Outfit, system-ui, sans-serif",
+      "body": "IBM Plex Sans, -apple-system, BlinkMacSystemFont, sans-serif",
+      "code_and_telemetry": "'JetBrains Mono', 'IBM Plex Mono', 'Source Code Pro', Menlo, Monaco, Consolas, monospace"
+    },
+    "hierarchy": {
+      "h1_page_title": "text-2xl sm:text-3xl font-semibold tracking-tight text-zinc-100",
+      "h2_section": "text-lg sm:text-xl font-medium tracking-tight text-zinc-200",
+      "h3_card_title": "text-sm sm:text-base font-medium text-zinc-200 tracking-normal",
+      "telemetry_metric_value": "font-mono text-2xl sm:text-3xl font-semibold tracking-tight tabular-nums",
+      "body_text": "text-sm text-zinc-400 leading-relaxed",
+      "micro_label": "text-[11px] font-mono uppercase tracking-[0.16em] text-zinc-500",
+      "payload_inspector": "font-mono text-xs leading-5 tracking-normal text-emerald-400/90"
+    },
+    "google_fonts_import": "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap"
+  },
+  "colors": {
+    "palette_mode": "dark",
+    "css_variables": {
+      "--background": "222 24% 5%",
+      "--foreground": "210 20% 98%",
+      "--card": "222 20% 8%",
+      "--card-foreground": "210 20% 98%",
+      "--popover": "222 24% 7%",
+      "--popover-foreground": "210 20% 98%",
+      "--primary": "142 71% 45%",
+      "--primary-foreground": "222 47% 6%",
+      "--secondary": "217 19% 14%",
+      "--secondary-foreground": "210 20% 98%",
+      "--muted": "217 19% 12%",
+      "--muted-foreground": "215 14% 58%",
+      "--accent": "217 19% 15%",
+      "--accent-foreground": "210 20% 98%",
+      "--destructive": "0 84% 60%",
+      "--destructive-foreground": "210 20% 98%",
+      "--border": "217 19% 14%",
+      "--input": "217 19% 14%",
+      "--ring": "142 71% 45%",
+      "--radius": "0.25rem"
+    },
+    "semantic_security_palette": {
+      "soc_background_canvas": "#070a0e",
+      "soc_surface_panel": "#0d131a",
+      "soc_surface_secondary": "#131b24",
+      "soc_border_hairline": "rgba(255, 255, 255, 0.08)",
+      "soc_border_subtle": "#1e293b",
+      "verdict_pass_clean": {
+        "text": "#10b981",
+        "bg": "rgba(16, 185, 129, 0.10)",
+        "border": "rgba(16, 185, 129, 0.25)",
+        "label": "PASS / CLEAN"
+      },
+      "verdict_flagged_amber": {
+        "text": "#f59e0b",
+        "bg": "rgba(245, 158, 11, 0.10)",
+        "border": "rgba(245, 158, 11, 0.28)",
+        "label": "FLAGGED / SUSPICIOUS"
+      },
+      "verdict_blocked_crimson": {
+        "text": "#ef4444",
+        "bg": "rgba(239, 68, 68, 0.12)",
+        "border": "rgba(239, 68, 68, 0.32)",
+        "label": "BLOCKED / ATTACK"
+      },
+      "honeypot_triggered_magenta": {
+        "text": "#ec4899",
+        "bg": "rgba(236, 72, 153, 0.12)",
+        "border": "rgba(236, 72, 153, 0.35)",
+        "label": "HONEYPOT TRIPPED"
+      },
+      "accent_radar_cyan": {
+        "text": "#06b6d4",
+        "bg": "rgba(6, 182, 212, 0.10)",
+        "border": "rgba(6, 182, 212, 0.25)",
+        "label": "TELEMETRY / PROXY"
+      }
+    }
+  },
+  "layout_and_grids": {
+    "console_shell": {
+      "type": "Fixed Tactical App Shell",
+      "sidebar_width": "w-64",
+      "sidebar_style": "bg-[#090e15] border-r border-white/10 flex flex-col h-screen select-none",
+      "top_header_style": "h-14 bg-[#090e15]/95 backdrop-blur-md border-b border-white/10 px-6 flex items-center justify-between sticky top-0 z-40",
+      "main_canvas_style": "min-h-[calc(100vh-3.5rem)] bg-[#06090e] p-6 lg:p-8 flex flex-col gap-6 overflow-y-auto"
+    },
+    "grid_modes": {
+      "soc_top_metrics_bento": "grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 sm:gap-4",
+      "live_feed_and_inspector_split": "grid grid-cols-1 xl:grid-cols-12 gap-5 items-start",
+      "feed_column": "xl:col-span-7 flex flex-col gap-4",
+      "detail_inspector_column": "xl:col-span-5 sticky top-20 flex flex-col gap-4",
+      "module_matrix_grid": "grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4",
+      "attack_playground_grid": "grid grid-cols-1 lg:grid-cols-12 gap-6"
+    },
+    "density_specs": {
+      "table_row_height": "h-10 text-xs",
+      "internal_panel_padding": "p-4 sm:p-5",
+      "border_radius": "rounded-sm (4px)",
+      "badge_size": "px-2 py-0.5 text-[11px] font-mono rounded"
+    }
+  },
+  "visual_enhancers": {
+    "grid_lines_decor": "Subtle 1px border grid dividers across panels (border-white/10)",
+    "radar_pulse_beacon": "Small live green pulse indicator on top bar for Proxy status (w-2 h-2 rounded-full bg-emerald-500 animate-pulse)",
+    "terminal_scanline_feel": "Monospace payload containers with dark background (#080c10), 1px solid border, and syntax-highlighted tokens for SQLi, XSS tags, path dots, and shell pipes",
+    "glassmorphism_nav": "Header uses backdrop-blur-md with solid base opacity bg-[#090e15]/90 to prevent text overlap transparency bug"
+  },
+  "core_pages_and_components": {
+    "navigation_tabs": [
+      { "id": "live-feed", "label": "Live Telemetry Feed", "icon": "Activity", "testId": "nav-live-feed" },
+      { "id": "attackers", "label": "Top Attackers", "icon": "ShieldAlert", "testId": "nav-attackers" },
+      { "id": "modules", "label": "Detection Modules", "icon": "Sliders", "testId": "nav-modules" },
+      { "id": "playground", "label": "Attack Playground", "icon": "Terminal", "testId": "nav-playground" },
+      { "id": "sites", "label": "Attached Sites", "icon": "Globe", "testId": "nav-sites" },
+      { "id": "honeypots", "label": "Web Honeypots", "icon": "Crosshair", "testId": "nav-honeypots" },
+      { "id": "stats", "label": "Threat Analytics", "icon": "BarChart3", "testId": "nav-stats" },
+      { "id": "integrations", "label": "SIEM & Wazuh Pack", "icon": "FileText", "testId": "nav-integrations" }
+    ],
+    "key_views_spec": {
+      "live_feed": {
+        "description": "Dense tabular feed updating live via mock socket or real API. Rows display timestamp (HH:mm:ss.SSS), Client IP with geo flag, Target URI, HTTP Method, Triggered Module, Anomaly Score (0-100), and Verdict Badge (PASS/FLAG/BLOCK/HONEYPOT). Clicking a row opens the full Request Detail Inspector drawer or right pane.",
+        "testIds": [
+          "live-feed-table",
+          "live-feed-row",
+          "live-feed-pause-toggle",
+          "live-feed-verdict-filter",
+          "live-feed-search-input"
+        ]
+      },
+      "request_detail_inspector": {
+        "description": "SOC-grade deep payload analysis. Tabs for [Raw Request, Headers, Normalized Body, Module Detections, Anomaly Breakdown]. Syntax-highlights injected tokens (UNION SELECT, <script>, ../../etc/passwd, | cat /etc/passwd). Displays client JA3/User-Agent fingerprint, matched OWASP tags, and remediation rule hint.",
+        "testIds": [
+          "inspector-raw-request",
+          "inspector-score-gauge",
+          "inspector-matched-rules-list",
+          "inspector-copy-curl-button",
+          "inspector-export-json-button"
+        ]
+      },
+      "detection_modules_settings": {
+        "description": "Cards for the 7 detection engines: 1. SQLi Engine (libinjection/regex), 2. XSS Filter (DOM/HTML parsing), 3. Path Traversal & LFI/RFI, 4. Command Injection ($() / ; / |), 5. Sliding-Window Rate Limiter, 6. Bad Bot / Automation Scanner, 7. GeoIP / Tor / Threat IP Blocklist. Each module provides: Mode toggle (Disabled / Log-Only / Active Block), Anomaly Score Weight slider (1-50), Sensitivity profile (Low/Med/High/Paranoid), and Regex preview.",
+        "testIds": [
+          "module-card-sqli",
+          "module-card-xss",
+          "module-card-traversal",
+          "module-card-cmd-injection",
+          "module-card-rate-limit",
+          "module-card-bad-bot",
+          "module-card-ip-lists",
+          "module-mode-switch",
+          "module-sensitivity-slider"
+        ]
+      },
+      "attack_playground": {
+        "description": "Interactive interactive simulator allowing learners/analysts to craft requests with preset payloads (SQLi bypass, Stored XSS, LFI /etc/shadow, RCE curl) or custom POST bodies against the reverse proxy. Fires against WAF and renders immediate score breakdown and response code in 30ms.",
+        "testIds": [
+          "playground-preset-select",
+          "playground-payload-input",
+          "playground-method-select",
+          "playground-target-endpoint-input",
+          "playground-fire-button",
+          "playground-result-verdict",
+          "playground-score-badge"
+        ]
+      },
+      "sites_panel": {
+        "description": "Detachable modular WAF reverse-proxy controller. Shows configured upstream applications: 'Acme Supplies' (demo victim shop served locally) + Custom Upstream URL. Features: One-click Attach/Detach proxy switch, Proxy Route status (direct vs WAF inspected), SSL termination toggle, and Upstream health probe status.",
+        "testIds": [
+          "site-card-acme-shop",
+          "site-attach-detach-toggle",
+          "site-upstream-input",
+          "site-view-victim-shop-link",
+          "site-add-upstream-button"
+        ]
+      },
+      "demo_victim_shop": {
+        "description": "Plain, believable retro/neutral small store ('Acme Supplies — Industrial & Office Hardware') with product search bar, inquiry form, and login. Serves as intentional victim target to demonstrate attacks live while WAF catches payloads in background.",
+        "visual_style": "Believable minimal e-commerce layout, neutral white/zinc contrast, simple product cards, clear indication in banner 'VICTIM APP ENVIRONMENT'."
+      },
+      "integrations_and_export": {
+        "description": "Export center for enterprise SOC workflows. Provides: Downloadable Wazuh Rule Pack (wazuh_waf_lab_rules.xml with Rule IDs 100200-100210), Real-time JSONL event stream exporter, Webhook dispatcher configuration (Slack/Discord/Custom SIEM HTTP POST), and Syslog RFC 5424 forwarder preview.",
+        "testIds": [
+          "download-wazuh-rules-button",
+          "download-jsonl-events-button",
+          "webhook-url-input",
+          "webhook-test-ping-button",
+          "webhook-save-button"
+        ]
+      }
+    }
+  },
+  "instructions_to_main_agent": [
+    "1. IMPLEMENTATION IN JS/JSX: All components must be written as .js or .jsx files (e.g. src/App.js, src/components/Dashboard.jsx).",
+    "2. DARK MODE AS DEFAULT: Keep the dark class active on <html> or <body>. SOC theme MUST stay dark with deep neutral background #06090e and panels #0d131a.",
+    "3. NEVER USE TRANSPARENT BACKGROUND FOR HEADERS/POPOVERS: Use bg-[#090e15]/95 backdrop-blur-md for headers, and bg-[#0d131a] with 1px border for dropdowns, popovers, and dialogs.",
+    "4. VERDICT COLOR DISCIPLINE: Green (#10b981) strictly for PASS/CLEAN; Amber (#f59e0b) strictly for SUSPICIOUS/FLAGGED; Red (#ef4444) strictly for BLOCKED/CRITICAL; Magenta (#ec4899) strictly for HONEYPOTS. Never use these colors for random decorative cards.",
+    "5. DENSE MONOSPACE TELEMETRY: Render IP addresses, payloads, timestamps, HTTP verbs, and anomaly scores with font-mono (JetBrains Mono / IBM Plex Mono).",
+    "6. SHADCN UI COMPONENT REUSE: Use existing shadcn components in /src/components/ui/ (switch, tabs, dialog, badge, button, scroll-area, tooltip, input, slider). Override rounded styles with rounded-sm for tactical SOC look.",
+    "7. MANDATORY TESTIDS: Ensure every button, input, toggle, table row, and modal has role-based data-testid kebab-case attributes for test suites.",
+    "8. EMBEDDED DEMO SHOP: Provide quick access toggle or embedded preview tab to launch 'Acme Supplies' demo store so users can run attacks and see them immediately on the Live Telemetry Feed.",
+    "9. SOUND / LIVE FEEL: Include pause/resume live stream toggle, live buffer counter (e.g., '3,412 inspected req/min'), and simulated or real websocket telemetry stream."
+  ],
+  "UNIVERSAL GUIDELINES FOR MAIN AGENT": {
+    "anti_slop_rules": [
+      "No generic centered landing page layouts; this is an operational SOC console.",
+      "No multi-colored generic gradients; use solid slate/neutral surfaces with sharp 1px borders.",
+      "No emoji icons (like 🤖, 🧠, 💡) for security tools; use clean Lucide SVG icons (ShieldCheck, ShieldAlert, Bug, Terminal, Activity, Crosshair, Server, Sliders).",
+      "No transition: all; always specify targeted transitions like transition-colors or transition-opacity."
+    ],
+    "accessibility_and_contrast": "Ensure all text against dark surfaces has at least 4.5:1 APCA/WCAG contrast ratio. Text on muted badges must be high-contrast light text.",
+    "testing_attribute": "Every interactive element MUST include data-testid='kebab-case-identifier'"
+  }
+}
