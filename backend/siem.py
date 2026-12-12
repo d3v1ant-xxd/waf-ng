@@ -23,8 +23,8 @@ def to_ecs(e: dict) -> dict:
         "waf": {"site": e["site"], "verdict": e["verdict"], "anomaly_score": e["score"], "threshold": e["threshold"],
                 "honeypot": bool(e.get("honeypot")), "honeypot_path": e.get("honeypot_path"),
                 "modules": ",".join(e.get("modules", [])), "tools": ",".join(e.get("tools", [])),
-                "rules": [{"id": r["id"], "module": r["module"], "severity": r["severity"], "score": r["score"],
-                           "matched": r["matched"], "location": r["location"]} for r in rules]},
+                "rule_ids": ",".join(r["id"] for r in rules), "rule_names": " | ".join(r["name"] for r in rules),
+                "matched": " | ".join(r["matched"] for r in rules)[:1024], "locations": ",".join(r["location"] for r in rules)},
         "tags": ["waf-lab", e["site"]] + (["honeypot"] if e.get("honeypot") else []) + [f"module:{m}" for m in e.get("modules", [])],
     }
 

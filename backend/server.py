@@ -133,7 +133,7 @@ def waf_page(status: int, title: str, msg: str) -> Response:
 
 HOP = {"host", "connection", "keep-alive", "content-length", "transfer-encoding", "te", "trailer", "upgrade",
        "proxy-authorization", "proxy-authenticate", "content-encoding", "accept-encoding", "x-forwarded-for",
-       "x-forwarded-host", "x-forwarded-proto", "x-real-ip", "authorization"}
+       "x-forwarded-host", "x-forwarded-proto", "x-real-ip"}
 
 
 async def forward_external(site: dict, wreq: engine.WafRequest, body: bytes, base: str) -> tuple[int, dict, bytes]:
@@ -239,6 +239,7 @@ async def process(site: dict, wreq: engine.WafRequest, body: bytes, source: str)
     if event["verdict"] != "clean":
         spawn(send_webhook(event))
     resp.headers["x-request-id"] = eid
+    resp.headers["content-security-policy"] = SANDBOX_CSP
     return resp, event
 
 
@@ -248,6 +249,8 @@ def client_ip_of(request: Request) -> str:
 
 
 # ---------- the WAF proxy (public) ----------
+# Proxied pages run in an opaque origin so their scripts (e.g. reflected XSS) cannot reach the dashboard session.
+SANDBOX_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-top-navigation-by-user-activation"
 PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
 
 
@@ -715,7 +718,7 @@ app.include_router(clerk_router)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_credentials=True,
+    allow_credentials=False,
     allow_origins=os.environ.get('CORS_ORIGINS', '*').split(','),
     allow_methods=["*"],
     allow_headers=["*"],
