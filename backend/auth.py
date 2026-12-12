@@ -1,5 +1,6 @@
 """Single-owner username/password login: bcrypt hashes, JWT in an httpOnly cookie, lockout, CSRF header."""
 import os
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 
 import bcrypt
@@ -84,7 +85,11 @@ def build_router(db, client_ip_of) -> tuple[APIRouter, callable]:
         return {"username": user["username"]}
 
     @router.post("/logout")
-    async def logout(response: Response):
+    async def logout(request: Request, response: Response):
+        token = request.cookies.get(COOKIE, "")
+        with suppress(jwt.PyJWTError):
+            claims = jwt.decode(token, _secret(), algorithms=["HS256"])
+            await db.users.update_one({"username": claims["sub"]}, {"$inc": {"token_version": 1}})  # revoke every issued session
         response.delete_cookie(COOKIE, path="/api")
         return {"ok": True}
 

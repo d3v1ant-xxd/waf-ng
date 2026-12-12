@@ -420,7 +420,9 @@ What happens to a request in **Enforce** mode:
 3. Score from *enforcing* modules ≥ threshold → **403** with a request ID. Action `blocked`. Nothing is forwarded.
 4. Otherwise it's forwarded. If the response leaks and the outbound score ≥ its threshold → **403**. Action `blocked_response`.
 
-In **Detect** mode the same decisions are logged (jail entries are recorded too), but everything is let through.
+In **Detect** mode the same decisions are only logged (e.g. `would jail: honeypot /.env`). No jail entries are created, so switching to Enforce never suddenly locks out visitors from earlier testing.
+
+Visitors' passwords, tokens and auth headers are redacted before events are stored or written to the Wazuh log (honeypot request bodies are kept as attacker intel). Signing out revokes every issued session.
 
 Manage jail on **Attackers**: the jail panel lists active entries with reason, strikes and expiry, each with a **release** button. Attacker cards have **jail 60m** for a manual ban.
 

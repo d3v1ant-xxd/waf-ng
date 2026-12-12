@@ -112,8 +112,9 @@ Change the password straight away with the **key icon** at the top right (10+ ch
    ```bash
    tail -n 2 data/logs/events.jsonl | python3 -m json.tool | head -30
    ```
-6. **Turn on blocking:** your `/.env` request in step 4 already put your IP in jail. In Detect mode that's only recorded, but in Enforce mode it would refuse everything you send. So first open **Attackers → jail** and **release** your IP (e.g. `172.28.0.1`). Then go to **Enforcement → Enforce (block) → Save policy** and repeat the first curl. You now get `403 Forbidden` and the feed shows **BLOCKED**. Request `/.env` again and your IP is **JAILED**: every request is slowed by the tarpit and refused. Release yourself on **Attackers → jail → release**.
+6. **Turn on blocking:** go to **Enforcement → Enforce (block) → Save policy** and repeat the first curl. You now get `403 Forbidden` and the feed shows **BLOCKED**. Request `/.env` again and your IP is **JAILED**: every request is slowed by the tarpit and refused. Release yourself on **Attackers → jail → release**.
 
+> In Detect mode jailing is only recorded ("would jail"); real jail entries are created only in Enforce mode.
 > Your own requests come from the Docker gateway (e.g. `172.28.0.1`), so jailing it locks *you* out of the proxied shop (not the dashboard). Release it, or add your IP to the allow list while testing.
 
 ---

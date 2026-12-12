@@ -203,6 +203,21 @@ def spawn(coro) -> None:
     t.add_done_callback(_bg_tasks.discard)
 
 
+SECRET_HEADERS = {"authorization", "proxy-authorization", "x-api-key", "x-auth-token", "x-csrf-token"}
+SECRET_FIELD_RX = re.compile(r"pass|pwd|token|secret|api[_-]?key|auth|session|otp|card|cvv", re.I)
+
+
+def redact_headers(headers: dict) -> dict:
+    return {k: ("[redacted]" if k in SECRET_HEADERS else v[:512]) for k, v in headers.items() if k != "cookie"}
+
+
+def redact_body(wreq: engine.WafRequest) -> str:
+    """Keep visitors' secrets out of the DB and the Wazuh log (honeypot bodies are kept as intel)."""
+    if wreq.form:
+        return "&".join(f"{k}={'[redacted]' if SECRET_FIELD_RX.search(k) else v}" for k, v in wreq.form.items())
+    return re.sub(r'("[^"]*(?:pass|pwd|token|secret|api_?key|auth|session|otp|card|cvv)[^"]*"\s*:\s*)"[^"]*"', r'\1"[redacted]"', wreq.body or "", flags=re.I)
+
+
 def finalize(result: dict, settings: dict) -> None:
     rules = result["rules"]
     result["score"] = round(sum(h["score"] for h in rules), 1)
@@ -279,14 +294,16 @@ async def process(site: dict, wreq: engine.WafRequest, body: bytes, source: str)
             jail_reason = f"honeypot {decoy}"
         elif jcfg["on_ratelimit"] and any(h["id"] == "912100" for h in result["rules"]):
             jail_reason = "rate limit exceeded"
-        if jail_reason:
+        if jail_reason and enforce:
             await jail_ip(wreq.client_ip, int(jcfg["minutes"]), jail_reason, "auto")
+        elif jail_reason:
+            jail_reason = f"would jail: {jail_reason}"
 
     event = {
         "id": eid, "ts": now_iso(), "created_at": datetime.now(timezone.utc), "site": site["slug"], "source": source,
         "client_ip": wreq.client_ip, "country": country, "country_name": country_name,
         "method": wreq.method, "path": wreq.path, "query": wreq.query_string,
-        "headers": {k: v[:512] for k, v in wreq.headers.items() if k != "cookie"}, "body": (wreq.body or "")[:4096],
+        "headers": redact_headers(wreq.headers), "body": wreq.body[:4096] if decoy else redact_body(wreq)[:4096],
         "user_agent": wreq.headers.get("user-agent", ""),
         "verdict": result["verdict"], "score": result["score"], "threshold": result["threshold"],
         "enforced_score": result["enforced_score"], "rules": result["rules"], "modules": result["modules"], "tools": result["tools"],

@@ -17,7 +17,15 @@ Build a modular WAF for learning: website on xyz.com, WAF in front, all traffic 
 - ECS JSON events, JSONL export, Wazuh pack (rules 100200–100210 with MITRE tags), webhook with test event
 - Proxied responses sandboxed with CSP, so reflected XSS can't reach the dashboard session. CORS no longer sends credentials. The Authorization header is forwarded to upstreams.
 
+## Iteration 2 (2026-12-12)
+- Clerk removed; single-owner username/password login: bcrypt, httpOnly SameSite=Strict JWT cookie, lockout, CSRF header, password change, sessions revoked on sign-out and reset (reset_admin.py)
+- Hardening: trusted-proxy client IP handling, DNS-pinned upstreams, per-site cookie scoping, security headers, secrets redacted from logs
+- Enforce mode with per-module enforce switches, IP jail + tarpit (real jail entries only in Enforce), response data-leak inspection
+- New modules: protocol enforcement and code/template/Log4Shell/XXE/NoSQL injection; custom regex rules; JSON body inspection
+- Wazuh JSONL event log with rotation; rules 100211-100213
+- Docker: docker-compose (mongo internal, backend non-root read-only, nginx frontend), scripts/init-env.sh, docs/LOCAL_SETUP.md, updated USER_MANUAL.md
+
 ## Backlog
-- P0: trust only the ingress-appended X-Forwarded-For hop; pin DNS between the upstream check and the connection (rebinding)
+- P0: timeout for custom-rule regexes (ReDoS); optional per-site relaxed sandbox for JS apps; per-site jail scope
 - P1 (phase 2): enforcement modes (block/challenge/jail), tarpit, syslog to Wazuh, Splunk HEC/Elastic, CRS rule import, edit a site's upstream in the UI, per-site cookie path isolation
 - P2 (phase 3): self-hosted container, custom domains, email/Slack alerts, port-honeypot guide
