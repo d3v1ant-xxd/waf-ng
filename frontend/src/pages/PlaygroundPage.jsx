@@ -9,7 +9,7 @@ import { useSites } from "@/lib/siteContext";
 import { PageTitle, Panel, Micro, VerdictBadge, Code, Empty, Tag, MODULE_LABEL } from "@/components/soc";
 import { cn } from "@/lib/utils";
 
-const CATS = ["sqli", "xss", "traversal", "cmdi", "bot", "honeypot", "clean"];
+const CATS = ["sqli", "xss", "traversal", "cmdi", "injection", "protocol", "bot", "honeypot", "clean"];
 const CAT_LABEL = { ...MODULE_LABEL, clean: "CLEAN" };
 const EMPTY = { method: "GET", path: "/search", query: "q=drill", body: "", user_agent: "", source_ip: "" };
 
@@ -19,9 +19,11 @@ function Result({ res }) {
     <div className="flex flex-col gap-4 fade-up" data-testid="playground-result">
       <div className="flex flex-wrap items-center gap-3">
         <span data-testid="playground-result-verdict">{e.honeypot ? <Tag honey>honeypot · {e.verdict.replace("_", " ")}</Tag> : <VerdictBadge verdict={e.verdict} />}</span>
+        <span className="font-mono text-[11px] text-zinc-400" data-testid="playground-result-action">action: {e.action}</span>
         <span data-testid="playground-score-badge" className="font-mono text-sm text-zinc-100">score {e.score} / {e.threshold}</span>
         <span className="font-mono text-[11px] text-zinc-500">HTTP {res.response.status} · {e.latency_ms}ms · from {e.client_ip} ({e.country})</span>
       </div>
+      {e.outbound_rules?.length > 0 && <div className="text-xs text-pink-300 font-mono">response leakage: {e.outbound_rules.map((r) => `${r.id} ${r.name}`).join(" · ")}</div>}
       {e.rules.length ? (
         <div className="flex flex-col gap-1.5">
           {e.rules.map((r) => (
@@ -34,7 +36,7 @@ function Result({ res }) {
         </div>
       ) : <p className="text-sm text-emerald-400">No module fired. Try raising the paranoia level or an evasion trick.</p>}
       <div>
-        <Micro className="mb-2">what the site sent back (log-only, so the attack landed)</Micro>
+        <Micro className="mb-2">what the client got back</Micro>
         <div className="grid md:grid-cols-2 gap-3">
           <iframe title="response preview" sandbox="" srcDoc={res.response.body} data-testid="playground-response-preview" className="w-full h-72 bg-white rounded-sm border border-white/10" />
           <Code className="h-72 text-zinc-400">{res.response.body}</Code>
@@ -116,7 +118,7 @@ export default function PlaygroundPage() {
                 <Micro className="mb-1.5">method</Micro>
                 <Select value={form.method} onValueChange={set("method")}>
                   <SelectTrigger data-testid="playground-method-select" className="h-9 text-xs font-mono bg-[#080c10] border-white/10 rounded-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent className="bg-[#0d131a] border-white/10">{["GET", "POST", "PUT", "DELETE"].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
+                  <SelectContent className="bg-[#0d131a] border-white/10">{["GET", "POST", "PUT", "DELETE", "TRACE", "PROPFIND"].map((m) => <SelectItem key={m} value={m}>{m}</SelectItem>)}</SelectContent>
                 </Select>
               </div>
               <div className="col-span-8 sm:col-span-6">

@@ -3,7 +3,7 @@ import { Copy, ExternalLink, Download } from "lucide-react";
 import { toast } from "sonner";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useApi, useLoad, wafUrl, fmtDate } from "@/lib/api";
-import { VerdictBadge, Code, Micro, Tag, Empty, MODULE_LABEL } from "@/components/soc";
+import { VerdictBadge, Code, Micro, Tag, Empty, MODULE_LABEL, ActionBadge } from "@/components/soc";
 import { cn } from "@/lib/utils";
 
 const SEV_CLS = { critical: "text-red-400", error: "text-orange-400", warning: "text-amber-400", notice: "text-zinc-400" };
@@ -70,6 +70,7 @@ export default function EventInspector({ id, showOpen }) {
         <div className="flex items-center gap-2">
           {e.honeypot && <Tag honey>honeypot</Tag>}
           <VerdictBadge verdict={e.verdict} testId="inspector-verdict" />
+          <ActionBadge action={e.action} />
         </div>
       </div>
 
@@ -99,7 +100,7 @@ export default function EventInspector({ id, showOpen }) {
           {Object.entries(e.explanations).map(([m, txt]) => (
             <p key={m} className="text-sm text-zinc-300 leading-relaxed"><span className="font-mono text-[11px] text-amber-400 mr-2 uppercase">{MODULE_LABEL[m] || m}</span>{txt}</p>
           ))}
-          <p className="text-[11px] text-zinc-500">Log-only mode: the request was still forwarded{e.honeypot ? " (honeypot answered it with fake data)" : " to the site"}. Enforcement would have {e.verdict === "would_block" ? "blocked it with a 403" : "let it through"}.</p>
+          <p className="text-[11px] text-zinc-500">Mode: {e.mode}. Action taken: <span className="text-zinc-300 font-mono">{e.action}</span>{e.jail_reason ? ` · IP jailed now (${e.jail_reason})` : ""}. Enforcing modules scored {e.enforced_score ?? e.score}{e.outbound_score ? ` · response leakage score ${e.outbound_score}` : ""}.</p>
         </div>
       )}
 
@@ -109,7 +110,10 @@ export default function EventInspector({ id, showOpen }) {
           <TabsTrigger value="raw" data-testid="inspector-tab-raw" className="text-xs font-mono rounded-sm">Raw</TabsTrigger>
           <TabsTrigger value="ecs" data-testid="inspector-tab-ecs" className="text-xs font-mono rounded-sm">SIEM event</TabsTrigger>
         </TabsList>
-        <TabsContent value="rules" className="mt-3"><RulesTable rules={e.rules} /></TabsContent>
+        <TabsContent value="rules" className="mt-3 flex flex-col gap-3">
+          <RulesTable rules={e.rules} />
+          {e.outbound_rules?.length > 0 && <><Micro>response leakage (outbound)</Micro><RulesTable rules={e.outbound_rules} /></>}
+        </TabsContent>
         <TabsContent value="raw" className="mt-3 flex flex-col gap-3">
           <Code testId="inspector-raw-request" className="max-h-80 text-zinc-300">{rawRequest(e)}</Code>
           {e.rate && <div className="text-[11px] font-mono text-zinc-500">rate window: {e.rate.count} req / {e.rate.window}s (limit {e.rate.limit})</div>}

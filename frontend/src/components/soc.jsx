@@ -9,7 +9,15 @@ export const HONEY_CLS = "text-pink-400 bg-pink-500/10 border-pink-500/35";
 
 export const MODULE_LABEL = {
   sqli: "SQLi", xss: "XSS", traversal: "TRAVERSAL", cmdi: "CMDi", ratelimit: "RATE", bot: "BOT", iplists: "IP/GEO", honeypot: "HONEYPOT",
+  protocol: "PROTOCOL", injection: "CODE-INJ", custom: "CUSTOM", jail: "JAIL", outbound: "LEAK",
 };
+
+const ACTION = { blocked: "BLOCKED", jailed: "JAILED", blocked_response: "RESP BLOCKED" };
+
+export function ActionBadge({ action }) {
+  if (!ACTION[action]) return null;
+  return <span data-testid="action-badge" className="inline-flex px-1.5 py-0.5 text-[10px] font-mono rounded-sm border bg-red-600 text-white border-red-500 whitespace-nowrap">{ACTION[action]}</span>;
+}
 
 export function VerdictBadge({ verdict, testId }) {
   const v = VERDICT[verdict] || VERDICT.clean;

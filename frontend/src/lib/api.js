@@ -1,24 +1,19 @@
 import axios from "axios";
-import { useAuth } from "@clerk/react";
-import { useEffect, useMemo, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 
-export const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
+export const BACKEND_URL = process.env.REACT_APP_BACKEND_URL || "";
 export const API = `${BACKEND_URL}/api`;
 export const wafUrl = (slug, path = "/") => `${API}/s/${slug}${path.startsWith("/") ? path : "/" + path}`;
 
+// Session lives in an httpOnly cookie; the custom header is the CSRF check for state-changing calls.
+export const api = axios.create({ baseURL: API, withCredentials: true, headers: { "X-Requested-With": "waf-lab" } });
+api.interceptors.response.use((r) => r, (e) => {
+  if (e?.response?.status === 401 && !String(e.config?.url).startsWith("/auth/")) window.dispatchEvent(new Event("waf-unauthorized"));
+  return Promise.reject(e);
+});
+
 export function useApi() {
-  const { getToken } = useAuth();
-  const ref = useRef(getToken);
-  ref.current = getToken;
-  return useMemo(() => {
-    const inst = axios.create({ baseURL: API });
-    inst.interceptors.request.use(async (cfg) => {
-      const t = await ref.current();
-      cfg.headers.Authorization = `Bearer ${t}`;
-      return cfg;
-    });
-    return inst;
-  }, []);
+  return api;
 }
 
 export function errMsg(e) {

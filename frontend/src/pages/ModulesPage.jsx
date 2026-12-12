@@ -10,8 +10,8 @@ import { PageTitle, Panel, Micro, Empty } from "@/components/soc";
 import { useProfile, ProfilePicker } from "@/components/profile";
 import { cn } from "@/lib/utils";
 
-const ORDER = ["sqli", "xss", "traversal", "cmdi", "ratelimit", "bot", "iplists"];
-const CARD_ID = { sqli: "sqli", xss: "xss", traversal: "traversal", cmdi: "cmd-injection", ratelimit: "rate-limit", bot: "bad-bot", iplists: "ip-lists" };
+const ORDER = ["sqli", "xss", "traversal", "cmdi", "injection", "protocol", "ratelimit", "bot", "iplists"];
+const CARD_ID = { sqli: "sqli", xss: "xss", traversal: "traversal", cmdi: "cmd-injection", ratelimit: "rate-limit", bot: "bad-bot", iplists: "ip-lists", injection: "code-injection", protocol: "protocol" };
 const PL_LABEL = ["", "PL1 · low noise", "PL2 · stricter", "PL3 · paranoid", "PL4 · max"];
 
 function ModuleCard({ id, name, cfg, rules, onChange, children }) {
@@ -33,6 +33,10 @@ function ModuleCard({ id, name, cfg, rules, onChange, children }) {
         <div className="flex justify-between"><Micro>score weight</Micro><span className="text-[11px] font-mono text-zinc-300">×{cfg.weight.toFixed(1)}</span></div>
         <Slider data-testid={`module-weight-${id}`} className="mt-2" min={0} max={5} step={0.5} value={[cfg.weight]} onValueChange={([v]) => onChange({ ...cfg, weight: v })} />
       </div>
+      <label className="flex items-center justify-between text-xs text-zinc-400">
+        <span>enforce (counts toward blocking)</span>
+        <Switch data-testid={`module-enforce-${id}`} checked={cfg.enforce !== false} onCheckedChange={(v) => onChange({ ...cfg, enforce: v })} />
+      </label>
       {children}
       <details className="group">
         <summary className="text-[11px] font-mono text-zinc-500 cursor-pointer hover:text-zinc-300 transition-colors">rule preview</summary>
@@ -82,7 +86,7 @@ export default function ModulesPage() {
           </div>
           <div className="sm:col-span-2">
             <Micro>mode</Micro>
-            <div className="mt-2 flex items-center gap-3 text-sm"><span className="px-2 py-1 font-mono text-xs border border-amber-500/30 text-amber-400 bg-amber-500/10 rounded-sm">LOG-ONLY</span><span className="text-zinc-400">Detection only. Industry rollouts start here to tune out false positives before enforcing (block / challenge) in phase 2.</span></div>
+            <div className="mt-2 flex items-center gap-3 text-sm"><span data-testid="modules-mode-badge" className={`px-2 py-1 font-mono text-xs border rounded-sm ${s.mode === "enforce" ? "border-red-500/40 text-red-400 bg-red-500/10" : "border-amber-500/30 text-amber-400 bg-amber-500/10"}`}>{s.mode === "enforce" ? "ENFORCE" : "DETECT"}</span><span className="text-zinc-400">Change it on the Enforcement page. Modules with "enforce" off still score and log, but never cause a block (handy while tuning one module).</span></div>
           </div>
         </div>
       </Panel>

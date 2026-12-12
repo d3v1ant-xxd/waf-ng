@@ -7,7 +7,7 @@ const DIAGRAM = `                 DNS: xyz.com ──▶ WAF public IP
    ┌──────────┐      ┌───────────────────────────────┐      ┌──────────────────┐
    │ visitors │ ───▶ │   WAF  (reverse proxy, public)│ ───▶ │ ORIGIN (hidden)  │
    │ attackers│ HTTPS│  normalize → modules → score  │ token│ no public DNS    │
-   └──────────┘      │  log → (enforce in phase 2)   │ /mTLS│ firewall: WAF IPs│
+   └──────────┘      │  log → block / jail / tarpit  │ /mTLS│ firewall: WAF IPs│
                      └──────┬───────────────┬────────┘      └──────────────────┘
                             │               │
                     decoy paths        JSON events
@@ -43,8 +43,8 @@ curl --path-as-is "${base}files?name=../../../../etc/passwd"`;
         <p><span className="text-zinc-200">Detachable:</span> the WAF only knows an upstream address per site. Switching sites means changing that address, with no change to the site's code.</p>
         <p><span className="text-zinc-200">Pluggable modules:</span> each detector is an independent stage that adds to an anomaly score (OWASP Core Rule Set model). Inputs are normalized first (URL and double-URL decoding, HTML entities, SQL comments, case), so encoded payloads can't sneak past.</p>
       </Section>
-      <Section n="03" title="log-only first">
-        <p>Real rollouts begin in detection-only mode to tune false positives. Raise paranoia levels, watch what fires on normal browsing, adjust weights and thresholds, and only then enforce. Blocking, challenges and jailing arrive in phase 2.</p>
+      <Section n="03" title="detect first, then enforce">
+        <p>Real rollouts begin in Detect mode to tune false positives. Raise paranoia levels, watch what fires on normal browsing, adjust weights and thresholds, then switch to Enforce on the Enforcement page: requests get a 403, honeypot visitors and rate-limit offenders are jailed and tarpitted, and leaking responses are withheld. Keep noisy modules observe-only with their enforce switch.</p>
       </Section>
       <Section n="04" title="honeypots, done safely">
         <p>Port honeypots (Cowrie for SSH/Telnet, Dionaea, T-Pot) go on a <span className="text-zinc-200">separate, isolated machine</span>, never on your production server: an open fake port on prod is still an open port. Here only web traffic exists, so the lab uses web decoys that legitimate users never touch.</p>

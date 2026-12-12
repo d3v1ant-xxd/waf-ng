@@ -12,7 +12,7 @@ from contextlib import suppress
 from datetime import datetime, timezone, timedelta
 from pathlib import Path
 from typing import Optional
-from urllib.parse import parse_qsl, unquote, urlparse, urlencode
+from urllib.parse import parse_qsl, quote, unquote, urlparse
 
 import httpx
 from dotenv import load_dotenv
@@ -27,20 +27,21 @@ ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
 try:
-    from backend.clerk_auth import clerk_router, require_user
-    from backend import waf_engine as engine, demo_shop, honeypots, siem
+    from backend import waf_engine as engine, demo_shop, honeypots, siem, netsec, outbound, eventlog, auth
 except ModuleNotFoundError:
-    from clerk_auth import clerk_router, require_user
     import waf_engine as engine
     import demo_shop
     import honeypots
     import siem
+    import netsec
+    import outbound
+    import eventlog
+    import auth
 
 client = AsyncIOMotorClient(os.environ['MONGO_URL'])
 db = client[os.environ['DB_NAME']]
 ORIGIN_SECRET = os.environ['ORIGIN_SECRET']
 RETENTION_DAYS = 30
-ENV = "live" if os.environ.get("CLERK_PUBLISHABLE_KEY", "").startswith("pk_live_") else "preview"
 
 INDEXES: dict[str, list[IndexModel]] = {
     "events": [
@@ -54,6 +55,11 @@ INDEXES: dict[str, list[IndexModel]] = {
     "sites": [IndexModel([("slug", ASCENDING)], name="slug", unique=True)],
     "profiles": [IndexModel([("id", ASCENDING)], name="id", unique=True)],
     "ip_tags": [IndexModel([("ip", ASCENDING)], name="ip", unique=True)],
+    "jail": [IndexModel([("ip", ASCENDING)], name="ip", unique=True),
+             IndexModel([("expires_at", ASCENDING)], name="ttl", expireAfterSeconds=0)],
+    "users": [IndexModel([("username", ASCENDING)], name="username", unique=True)],
+    "login_attempts": [IndexModel([("key", ASCENDING)], name="key", unique=True),
+                       IndexModel([("expires_at", ASCENDING)], name="ttl", expireAfterSeconds=0)],
 }
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
@@ -78,27 +84,17 @@ def now_iso() -> str:
     return datetime.now(timezone.utc).isoformat()
 
 
-# ---------- owner auth ----------
-async def require_owner(user: dict = Depends(require_user)) -> dict:
-    doc = await db.owner.find_one_and_update(
-        {"_id": f"owner:{ENV}"}, {"$setOnInsert": {"user_id": user["user_id"], "claimed_at": now_iso()}},
-        upsert=True, return_document=ReturnDocument.AFTER)
-    if doc["user_id"] != user["user_id"]:
-        raise HTTPException(status_code=403, detail="This WAF Lab already has an owner. Access refused.")
-    return user
+def client_ip_of(request: Request) -> str:
+    peer = request.client.host if request.client else "0.0.0.0"
+    return netsec.client_ip(peer, request.headers.get("x-forwarded-for", ""))
+
+
+auth_router, require_owner = auth.build_router(db, client_ip_of)
 
 
 # ---------- helpers ----------
-async def assert_public_host(host: str) -> None:
-    if not host:
-        raise HTTPException(status_code=400, detail="Upstream has no host")
-    try:
-        infos = await asyncio.get_running_loop().getaddrinfo(host, None, type=socket.SOCK_STREAM)
-    except socket.gaierror:
-        raise HTTPException(status_code=400, detail=f"Cannot resolve {host}")
-    for info in infos:
-        if not ipaddress.ip_address(info[4][0]).is_global:
-            raise HTTPException(status_code=400, detail="Private or internal addresses are refused (SSRF protection)")
+async def assert_public_host(host: str) -> str:
+    return await netsec.resolve_public(host)
 
 
 def merge_settings(stored: Optional[dict]) -> dict:
@@ -110,6 +106,8 @@ def merge_settings(stored: Optional[dict]) -> dict:
             for m, cfg in v.items():
                 if m in s["modules"]:
                     s["modules"][m].update(cfg)
+        elif k in s and isinstance(s[k], dict) and isinstance(v, dict):
+            s[k].update(v)
         elif k in s:
             s[k] = v
     return s
@@ -139,12 +137,18 @@ HOP = {"host", "connection", "keep-alive", "content-length", "transfer-encoding"
 async def forward_external(site: dict, wreq: engine.WafRequest, body: bytes, base: str) -> tuple[int, dict, bytes]:
     up = site["upstream"].rstrip("/")
     parsed = urlparse(up)
-    await assert_public_host(parsed.hostname)
-    url = up + (wreq.path if wreq.path.startswith("/") else "/" + wreq.path) + (f"?{wreq.query_string}" if wreq.query_string else "")
+    ip = await netsec.resolve_public(parsed.hostname)  # pinned: we connect to exactly this address
+    ip_host = f"[{ip}]" if ":" in ip else ip
+    netloc = ip_host + (f":{parsed.port}" if parsed.port else "")
+    path = quote(wreq.path if wreq.path.startswith("/") else "/" + wreq.path, safe="/%:@!$&'()*+,;=-._~")
+    url = f"{parsed.scheme}://{netloc}{parsed.path.rstrip('/')}{path}" + (f"?{wreq.query_string}" if wreq.query_string else "")
     headers = {k: v for k, v in wreq.headers.items() if k not in HOP}
-    headers.update({"x-forwarded-for": wreq.client_ip, "x-waf-origin-token": site["origin_token"], "x-forwarded-by": "waf-lab"})
+    if "cookie" in headers:
+        headers["cookie"] = outbound.strip_cookie(headers["cookie"], auth.COOKIE)
+    headers.update({"host": parsed.netloc, "x-forwarded-for": wreq.client_ip, "x-waf-origin-token": site["origin_token"], "x-forwarded-by": "waf-lab"})
+    ext = {"sni_hostname": parsed.hostname} if parsed.scheme == "https" else {}
     async with httpx.AsyncClient(timeout=15.0, follow_redirects=False) as c:
-        r = await c.request(wreq.method, url, headers=headers, content=body)
+        r = await c.request(wreq.method, url, headers=headers, content=body, extensions=ext)
     out = {}
     for k, v in r.headers.multi_items():
         lk = k.lower()
@@ -155,8 +159,23 @@ async def forward_external(site: dict, wreq: engine.WafRequest, body: bytes, bas
                 v = base + v[len(up):]
             elif v.startswith("/"):
                 v = base + v
+        if lk == "set-cookie":
+            v = outbound.rewrite_set_cookie(v, base)
         out.setdefault(lk, []).append(v)
     return r.status_code, out, r.content
+
+
+async def active_jail(ip: str) -> Optional[dict]:
+    j = await db.jail.find_one({"ip": ip}, {"_id": 0})
+    if j and j["expires_at"].replace(tzinfo=timezone.utc) > datetime.now(timezone.utc):
+        return j
+    return None
+
+
+async def jail_ip(ip: str, minutes: int, reason: str, by: str) -> None:
+    now = datetime.now(timezone.utc)
+    await db.jail.update_one({"ip": ip}, {"$set": {"ip": ip, "reason": reason, "by": by, "jailed_at": now.isoformat(),
+                                                   "expires_at": now + timedelta(minutes=minutes)}, "$inc": {"strikes": 1}}, upsert=True)
 
 
 async def tag_ip(ip: str, tag: str) -> None:
@@ -184,74 +203,122 @@ def spawn(coro) -> None:
     t.add_done_callback(_bg_tasks.discard)
 
 
+def finalize(result: dict, settings: dict) -> None:
+    rules = result["rules"]
+    result["score"] = round(sum(h["score"] for h in rules), 1)
+    result["enforced_score"] = engine.enforced_score(rules, settings["modules"])
+    result["modules"] = sorted({h["module"] for h in rules})
+    t = result["threshold"]
+    result["verdict"] = "would_block" if result["score"] >= t else ("suspicious" if result["score"] > 0 else "clean")
+
+
+def blocked_page(eid: str, reason: str) -> Response:
+    return waf_page(403, "403 Forbidden", f"{reason}<br><br>Request ID: {eid}<br>If you think this is a mistake, contact the site owner with this ID.")
+
+
 async def process(site: dict, wreq: engine.WafRequest, body: bytes, source: str) -> tuple[Response, dict]:
     start = time.perf_counter()
+    eid = str(uuid.uuid4())
     base = f"/api/s/{site['slug']}"
     settings = await load_settings(profile_id(site))
+    enforce = settings["mode"] == "enforce"
+    jcfg = settings["jail"]
     country, country_name = await engine.geo_lookup(wreq.client_ip)
     result = engine.evaluate(wreq, settings, site["slug"], country)
+    allow = result["allowlisted"]
+    jailed = await active_jail(wreq.client_ip) if jcfg["enabled"] and not allow else None
+    if jailed:
+        result["rules"].append({"id": "910200", "module": "jail", "name": "Source IP is jailed", "severity": "critical", "score": 5.0,
+                                "matched": f"{jailed['reason']} · until {jailed['expires_at'].isoformat()[:19]}Z", "location": "REMOTE_ADDR"})
     decoy = engine.honeypot_match(wreq.path, settings)
     if decoy:
         result["rules"].append({"id": "990100", "module": "honeypot", "name": "Honeypot decoy path requested", "severity": "critical",
                                 "score": 5.0, "matched": decoy, "location": "REQUEST_PATH"})
-        result["score"] = round(result["score"] + 5.0, 1)
-        result["modules"] = sorted(set(result["modules"]) | {"honeypot"})
-        result["verdict"] = "would_block" if result["score"] >= result["threshold"] else "suspicious"
+    finalize(result, settings)
 
-    if decoy:
+    action, out_hits = "allowed", []
+    if jailed and enforce:
+        if jcfg.get("tarpit_seconds"):
+            await asyncio.sleep(min(float(jcfg["tarpit_seconds"]), 10))
+        resp, action = blocked_page(eid, "Your address is temporarily blocked after suspicious activity."), "jailed"
+    elif decoy:
         status, ctype, content, delay = honeypots.respond(decoy, wreq.method)
         if delay:
             await asyncio.sleep(delay)
-        resp = Response(content=content, status_code=status, media_type=ctype)
-    elif site.get("builtin"):
-        status, html_body = demo_shop.handle(wreq.method, wreq.path, dict(parse_qsl(wreq.query_string, keep_blank_values=True)), wreq.form, base)
-        resp = Response(content=html_body, status_code=status, media_type="text/html")
+        resp, action = Response(content=content, status_code=status, media_type=ctype), "honeypot"
+    elif enforce and result["enforced_score"] >= result["threshold"]:
+        resp, action = blocked_page(eid, "This request was blocked by the web application firewall."), "blocked"
     else:
-        try:
-            status, hdrs, content = await forward_external(site, wreq, body, base)
-            resp = Response(content=content, status_code=status)
-            for k, vals in hdrs.items():
-                for v in vals:
-                    resp.raw_headers.append((k.encode("latin-1"), v.encode("latin-1", "replace")))
-        except HTTPException as exc:
-            resp = waf_page(502, "502 Bad Gateway", exc.detail)
-        except httpx.HTTPError as exc:
-            resp = waf_page(502, "502 Bad Gateway", f"Upstream unreachable: {type(exc).__name__}")
+        if site.get("builtin"):
+            status, html_body = demo_shop.handle(wreq.method, wreq.path, dict(parse_qsl(wreq.query_string, keep_blank_values=True)), wreq.form, base)
+            resp = Response(content=html_body, status_code=status, media_type="text/html")
+        else:
+            try:
+                status, hdrs, content = await forward_external(site, wreq, body, base)
+                resp = Response(content=content, status_code=status)
+                for k, vals in hdrs.items():
+                    for v in vals:
+                        resp.raw_headers.append((k.encode("latin-1"), v.encode("latin-1", "replace")))
+            except HTTPException as exc:
+                resp = waf_page(502, "502 Bad Gateway", exc.detail)
+            except httpx.HTTPError as exc:
+                resp = waf_page(502, "502 Bad Gateway", f"Upstream unreachable: {type(exc).__name__}")
+        if settings["outbound"]["enabled"] and not allow:
+            out_hits = outbound.inspect_response(resp.status_code, resp.headers.get("content-type", ""), resp.body)
+            if out_hits and sum(h["score"] for h in out_hits) >= settings["outbound"]["threshold"] and enforce:
+                resp, action = blocked_page(eid, "The response was withheld because it contained sensitive data."), "blocked_response"
+    out_score = round(sum(h["score"] for h in out_hits), 1)
+    if out_score >= settings["outbound"]["threshold"]:
+        result["verdict"] = "would_block"
+    elif out_score and result["verdict"] == "clean":
+        result["verdict"] = "suspicious"
 
-    eid = str(uuid.uuid4())
+    jail_reason = None
+    if jcfg["enabled"] and not allow and not jailed:
+        if decoy and jcfg["on_honeypot"]:
+            jail_reason = f"honeypot {decoy}"
+        elif jcfg["on_ratelimit"] and any(h["id"] == "912100" for h in result["rules"]):
+            jail_reason = "rate limit exceeded"
+        if jail_reason:
+            await jail_ip(wreq.client_ip, int(jcfg["minutes"]), jail_reason, "auto")
+
     event = {
         "id": eid, "ts": now_iso(), "created_at": datetime.now(timezone.utc), "site": site["slug"], "source": source,
         "client_ip": wreq.client_ip, "country": country, "country_name": country_name,
         "method": wreq.method, "path": wreq.path, "query": wreq.query_string,
-        "headers": {k: v[:512] for k, v in wreq.headers.items()}, "body": (wreq.body or "")[:4096],
+        "headers": {k: v[:512] for k, v in wreq.headers.items() if k != "cookie"}, "body": (wreq.body or "")[:4096],
         "user_agent": wreq.headers.get("user-agent", ""),
         "verdict": result["verdict"], "score": result["score"], "threshold": result["threshold"],
-        "rules": result["rules"], "modules": result["modules"], "tools": result["tools"],
-        "allowlisted": result["allowlisted"], "rate": result["rate"],
+        "enforced_score": result["enforced_score"], "rules": result["rules"], "modules": result["modules"], "tools": result["tools"],
+        "outbound_rules": out_hits, "outbound_score": out_score,
+        "allowlisted": allow, "rate": result["rate"], "action": action, "jailed": bool(jailed), "jail_reason": jail_reason,
         "honeypot": bool(decoy), "honeypot_path": decoy, "status_code": resp.status_code,
-        "latency_ms": round((time.perf_counter() - start) * 1000, 1), "mode": "log-only",
+        "latency_ms": round((time.perf_counter() - start) * 1000, 1), "mode": settings["mode"],
     }
     await db.events.insert_one(dict(event))
+    await asyncio.to_thread(eventlog.write, siem.to_ecs(event))
     if decoy:
         await tag_ip(wreq.client_ip, "honeypot-touched")
     if result["tools"]:
         await tag_ip(wreq.client_ip, "scanner")
     if event["verdict"] != "clean":
         spawn(send_webhook(event))
+    if settings.get("harden_headers", True):
+        for h in outbound.STRIP_HEADERS:
+            if h in resp.headers:
+                del resp.headers[h]
+        for k, v in outbound.HARDEN.items():
+            if k not in resp.headers:
+                resp.headers[k] = v
     resp.headers["x-request-id"] = eid
     resp.headers["content-security-policy"] = SANDBOX_CSP
     return resp, event
 
 
-def client_ip_of(request: Request) -> str:
-    fwd = request.headers.get("x-forwarded-for", "")
-    return fwd.split(",")[0].strip() if fwd else (request.client.host if request.client else "0.0.0.0")
-
-
 # ---------- the WAF proxy (public) ----------
 # Proxied pages run in an opaque origin so their scripts (e.g. reflected XSS) cannot reach the dashboard session.
 SANDBOX_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-top-navigation-by-user-activation"
-PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]
+PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "TRACK", "DEBUG", "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK"]
 
 
 @api_router.api_route("/s/{slug}", methods=PROXY_METHODS, include_in_schema=False)
@@ -268,12 +335,16 @@ async def waf_proxy(slug: str, request: Request, path: str = ""):
     rel = unquote(rel) or "/"
     body = await request.body()
     body_text = body.decode("utf-8", "replace")
-    form = {}
-    if "application/x-www-form-urlencoded" in request.headers.get("content-type", ""):
+    form, json_args = {}, {}
+    ctype = request.headers.get("content-type", "")
+    if "application/x-www-form-urlencoded" in ctype:
         form = dict(parse_qsl(body_text, keep_blank_values=True))
+    elif "json" in ctype and body_text.strip():
+        with suppress(ValueError):
+            json_args = engine.flatten_json(json.loads(body_text))
     wreq = engine.WafRequest(method=request.method, path=rel, query_string=request.url.query,
                              headers={k.lower(): v for k, v in request.headers.items()},
-                             body=body_text, client_ip=client_ip_of(request), form=form)
+                             body=body_text, client_ip=client_ip_of(request), form=form, json_args=json_args)
     resp, _ = await process(site, wreq, body, "proxy")
     return resp
 
@@ -290,12 +361,7 @@ async def locked_origin(path: str, request: Request):
 # ---------- dashboard API (owner only) ----------
 @api_router.get("/")
 async def root():
-    return {"service": "WAF Lab", "mode": "log-only"}
-
-
-@api_router.get("/me")
-async def me(user: dict = Depends(require_owner)):
-    return {"owner": True, "user_id": user["user_id"], "env": ENV}
+    return {"service": "WAF Lab"}
 
 
 SLUG_RX = re.compile(r"^[a-z0-9-]{2,32}$")
@@ -378,6 +444,38 @@ class ModuleCfg(BaseModel):
     enabled: bool
     paranoia: int = Field(ge=1, le=4)
     weight: float = Field(ge=0, le=10)
+    enforce: bool = True
+
+
+class JailCfg(BaseModel):
+    enabled: bool
+    minutes: int = Field(ge=1, le=10080)
+    on_honeypot: bool
+    on_ratelimit: bool
+    tarpit_seconds: float = Field(ge=0, le=10)
+
+
+class OutboundCfg(BaseModel):
+    enabled: bool
+    threshold: float = Field(ge=1, le=100)
+
+
+class ProtocolCfg(BaseModel):
+    allowed_methods: list[str]
+    max_body_kb: int = Field(ge=1, le=102400)
+    max_args: int = Field(ge=1, le=10000)
+    max_header_bytes: int = Field(ge=512, le=131072)
+    restricted_extensions: list[str]
+    allowed_content_types: list[str]
+
+
+class CustomRule(BaseModel):
+    id: str = Field(pattern=r"^9\d{5}$")
+    name: str = Field(min_length=1, max_length=80)
+    pattern: str = Field(min_length=1, max_length=500)
+    severity: str = Field(pattern=r"^(critical|error|warning|notice)$")
+    target: str = Field(default="any", pattern=r"^(any|path|args|headers|body)$")
+    enabled: bool = True
 
 
 class RateCfg(BaseModel):
@@ -398,6 +496,12 @@ class SettingsIn(BaseModel):
     ip_block: list[str] = []
     country_block: list[str] = []
     honeypots: HoneyCfg
+    mode: str = Field(default="detect", pattern=r"^(detect|enforce)$")
+    jail: JailCfg
+    outbound: OutboundCfg
+    protocol: ProtocolCfg
+    harden_headers: bool = True
+    custom_rules: list[CustomRule] = []
 
 
 def clean_list(items: list[str], kind: str) -> list[str]:
@@ -440,6 +544,16 @@ async def put_settings(profile: str, body: SettingsIn, _: dict = Depends(require
     s["ip_block"] = clean_list(s["ip_block"], "ip")
     s["country_block"] = clean_list(s["country_block"], "country")
     s["honeypots"]["paths"] = clean_list(s["honeypots"]["paths"], "path")
+    s["protocol"]["allowed_methods"] = [m.strip().upper() for m in s["protocol"]["allowed_methods"] if m.strip()]
+    s["protocol"]["restricted_extensions"] = ["." + e.strip().lstrip(".").lower() for e in s["protocol"]["restricted_extensions"] if e.strip()]
+    s["protocol"]["allowed_content_types"] = [c.strip().lower() for c in s["protocol"]["allowed_content_types"] if c.strip()]
+    if len({r["id"] for r in s["custom_rules"]}) != len(s["custom_rules"]):
+        raise HTTPException(status_code=400, detail="Custom rule IDs must be unique")
+    for r in s["custom_rules"]:
+        try:
+            engine.compile_custom(r["pattern"])
+        except re.error as exc:
+            raise HTTPException(status_code=400, detail=f"Rule {r['id']}: invalid regex ({exc})")
     await db.profiles.update_one({"id": resolve_pid(profile)}, {"$set": {"settings": s, "updated_at": now_iso()}}, upsert=True)
     return {"profile": profile, "settings": merge_settings(s)}
 
@@ -713,8 +827,54 @@ async def clear_events(site: Optional[str] = None, _: dict = Depends(require_own
     return {"deleted": res.deleted_count}
 
 
+class JailIn(BaseModel):
+    ip: str
+    minutes: int = Field(default=60, ge=1, le=10080)
+    reason: str = Field(default="manual", max_length=120)
+
+
+@api_router.get("/jail")
+async def list_jail(_: dict = Depends(require_owner)):
+    rows = await db.jail.find({"expires_at": {"$gt": datetime.now(timezone.utc)}}, {"_id": 0}).sort("jailed_at", -1).to_list(500)
+    for r in rows:
+        r["expires_at"] = r["expires_at"].replace(tzinfo=timezone.utc).isoformat()
+    return rows
+
+
+@api_router.post("/jail")
+async def add_jail(body: JailIn, _: dict = Depends(require_owner)):
+    try:
+        ipaddress.ip_address(body.ip.strip())
+    except ValueError:
+        raise HTTPException(status_code=400, detail="Invalid IP address")
+    await jail_ip(body.ip.strip(), body.minutes, body.reason or "manual", "owner")
+    return {"jailed": body.ip.strip()}
+
+
+@api_router.delete("/jail/{ip}")
+async def release_jail(ip: str, _: dict = Depends(require_owner)):
+    res = await db.jail.delete_one({"ip": ip})
+    return {"released": ip, "found": bool(res.deleted_count)}
+
+
+@api_router.get("/integrations/eventlog")
+async def eventlog_status(_: dict = Depends(require_owner)):
+    return eventlog.status()
+
+
 app.include_router(api_router)
-app.include_router(clerk_router)
+app.include_router(auth_router)
+
+
+@app.middleware("http")
+async def dashboard_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    if not request.url.path.startswith("/api/s/"):
+        response.headers.setdefault("x-content-type-options", "nosniff")
+        response.headers.setdefault("x-frame-options", "DENY")
+        response.headers.setdefault("referrer-policy", "no-referrer")
+        response.headers.setdefault("cache-control", "no-store")
+    return response
 
 app.add_middleware(
     CORSMiddleware,
@@ -737,6 +897,7 @@ async def seed() -> None:
 async def startup():
     app.state.index_task = asyncio.create_task(ensure_indexes())
     await seed()
+    await auth.seed_admin(db)
 
 
 @app.on_event("shutdown")

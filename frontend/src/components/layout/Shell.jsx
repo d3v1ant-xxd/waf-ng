@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { NavLink, Outlet } from "react-router-dom";
-import { UserButton } from "@clerk/react";
-import { Activity, ShieldAlert, Sliders, Terminal, Globe, Crosshair, BarChart3, FileText, BookOpen, ShieldCheck } from "lucide-react";
+import { Activity, ShieldAlert, Sliders, Terminal, Globe, Crosshair, BarChart3, FileText, BookOpen, ShieldCheck, Gavel, Code2 } from "lucide-react";
+import AccountMenu from "@/components/layout/AccountMenu";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { SiteCtx } from "@/lib/siteContext";
 import { useApi } from "@/lib/api";
@@ -13,6 +13,8 @@ const NAV = [
   { to: "/stats", label: "Threat Stats", icon: BarChart3, id: "nav-stats" },
   { to: "/playground", label: "Attack Playground", icon: Terminal, id: "nav-playground" },
   { to: "/modules", label: "Detection Modules", icon: Sliders, id: "nav-modules" },
+  { to: "/policy", label: "Enforcement", icon: Gavel, id: "nav-policy" },
+  { to: "/custom-rules", label: "Custom Rules", icon: Code2, id: "nav-custom-rules" },
   { to: "/honeypots", label: "Web Honeypots", icon: Crosshair, id: "nav-honeypots" },
   { to: "/sites", label: "Sites", icon: Globe, id: "nav-sites" },
   { to: "/integrations", label: "SIEM & Wazuh", icon: FileText, id: "nav-integrations" },
@@ -35,7 +37,14 @@ export default function Shell() {
   const [sites, setSites] = useState([]);
   const [site, setSite] = useState("");
   const reloadSites = useCallback(() => api.get("/sites").then((r) => setSites(r.data)), [api]);
+  const [mode, setMode] = useState("detect");
   useEffect(() => { reloadSites(); }, [reloadSites]);
+  useEffect(() => {
+    const load = () => api.get("/settings/default").then((r) => setMode(r.data.settings.mode)).catch(() => {});
+    load();
+    const t = setInterval(load, 10000);
+    return () => clearInterval(t);
+  }, [api]);
   const attached = sites.filter((s) => s.attached).length;
 
   return (
@@ -49,7 +58,7 @@ export default function Shell() {
           </div>
           <nav className="flex-1 p-3 flex flex-col gap-0.5 overflow-y-auto soc-scroll"><NavItems /></nav>
           <div className="p-4 border-t border-white/10 text-[11px] font-mono text-zinc-500 leading-5">
-            <div>mode: <span className="text-amber-400">LOG-ONLY</span></div>
+            <div>mode: <span className={mode === "enforce" ? "text-red-400" : "text-amber-400"} data-testid="sidebar-mode">{mode === "enforce" ? "ENFORCE" : "DETECT"}</span> <span className="text-zinc-600">(default)</span></div>
             <div>sites attached: <span className="text-zinc-300" data-testid="sidebar-attached-count">{attached}/{sites.length}</span></div>
           </div>
         </aside>
@@ -70,7 +79,7 @@ export default function Shell() {
                 </SelectContent>
               </Select>
             </div>
-            <UserButton />
+            <AccountMenu />
           </header>
           <nav className="lg:hidden flex gap-1 overflow-x-auto soc-scroll px-3 py-2 border-b border-white/10 bg-[#090e15]"><NavItems compact /></nav>
           <main className="flex-1 bg-[#06090e] p-4 sm:p-6 lg:p-8 flex flex-col gap-6 min-w-0">

@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useApi, useLoad, fmtTime, errMsg } from "@/lib/api";
 import { useSites } from "@/lib/siteContext";
-import { VerdictBadge, ModuleTags, ScoreBar, Panel, Metric, PageTitle, Empty, Tag } from "@/components/soc";
+import { VerdictBadge, ModuleTags, ScoreBar, Panel, Metric, PageTitle, Empty, Tag, ActionBadge } from "@/components/soc";
 import EventInspector from "@/components/EventInspector";
 import { cn } from "@/lib/utils";
 
@@ -22,7 +22,7 @@ function FeedRow({ e, selected, isNew, onClick }) {
       </td>
       <td className="px-2"><ModuleTags modules={e.modules} /></td>
       <td className="px-2"><ScoreBar score={e.score} threshold={e.threshold} /></td>
-      <td className="px-2 pr-4">{e.honeypot ? <Tag honey>honeypot</Tag> : <VerdictBadge verdict={e.verdict} />}</td>
+      <td className="px-2 pr-4"><div className="flex items-center gap-1">{e.honeypot ? <Tag honey>honeypot</Tag> : <VerdictBadge verdict={e.verdict} />}<ActionBadge action={e.action} /></div></td>
     </tr>
   );
 }
@@ -54,7 +54,7 @@ export default function FeedPage() {
 
   return (
     <>
-      <PageTitle title="Live feed" sub="Every request that passes through the WAF, scored by each detection module. Log-only mode: nothing is blocked, so you can see each attack land."
+      <PageTitle title="Live feed" sub="Every request that passes through the WAF, scored by each detection module. In Detect mode attacks still land so you can see their effect; in Enforce mode red BLOCKED / JAILED tags show what was stopped."
         right={<Link to="/playground" data-testid="feed-goto-playground" className="inline-flex items-center gap-2 text-sm px-4 py-2 bg-emerald-500 text-emerald-950 font-medium rounded-sm hover:bg-emerald-400 transition-colors"><Terminal className="w-4 h-4" />Launch attacks</Link>} />
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">

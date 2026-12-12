@@ -1,0 +1,69 @@
+name: waf-lab
+
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+    volumes:
+      - mongo-data:/data/db
+    networks: [waf-internal]
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    user: "${WAF_UID:-1000}:${WAF_GID:-1000}"
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGO_URL: mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongo:27017/?authSource=admin
+      DB_NAME: waf_lab
+      CORS_ORIGINS: http://localhost:${WAF_PORT:-8080}
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+      ORIGIN_SECRET: ${ORIGIN_SECRET}
+      TRUSTED_PROXIES: 172.28.0.20/32
+      EVENT_LOG_PATH: /var/log/waf-lab/events.jsonl
+    volumes:
+      - ./data/logs:/var/log/waf-lab
+    networks:
+      waf-internal:
+      waf-edge:
+        ipv4_address: 172.28.0.10
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports:
+      - "${WAF_BIND:-127.0.0.1}:${WAF_PORT:-8080}:80"
+    networks:
+      waf-edge:
+        ipv4_address: 172.28.0.20
+    security_opt: ["no-new-privileges:true"]
+
+networks:
+  waf-internal:
+    internal: true
+  waf-edge:
+    ipam:
+      config:
+        - subnet: 172.28.0.0/24
+
+volumes:
+  mongo-data:

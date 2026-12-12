@@ -52,6 +52,7 @@ export default function IntegrationsPage() {
   const api = useApi();
   const { site } = useSites();
   const { data } = useLoad(() => api.get("/integrations/schema").then((r) => r.data), []);
+  const { data: elog } = useLoad(() => api.get("/integrations/eventlog").then((r) => r.data), [], 10000);
   const dl = (url, name) => downloadFile(api, url, name).catch((e) => toast.error(errMsg(e)));
 
   return (
@@ -91,12 +92,13 @@ export default function IntegrationsPage() {
           <Panel title="routes into wazuh">
             <div className="flex flex-col gap-5 text-sm text-zinc-400">
               <div>
-                <div className="flex items-center gap-2 text-zinc-100 font-medium">1 · Agent reads a log file <Tag>most common</Tag><Tag className="text-zinc-400 bg-white/5 border-white/10">phase 3</Tag></div>
-                <p className="mt-1 mb-2">The WAF writes JSON lines to a file; the agent's localfile block picks them up. Needs the WAF self-hosted where you can install the agent.</p>
+                <div className="flex items-center gap-2 text-zinc-100 font-medium">1 · Agent tails the live event log <Tag>most common</Tag><Tag>available now</Tag></div>
+                <p className="mt-1 mb-2">Every event is appended as one JSON line (rotates at 50 MB, keeps 3). With Docker the file is <span className="font-mono text-zinc-300">./data/logs/events.jsonl</span> on your machine.</p>
+                <div data-testid="eventlog-status" className="text-[11px] font-mono mb-2 text-zinc-500">{elog ? (elog.enabled ? <>writing to <span className="text-zinc-300">{elog.path}</span> · {(elog.size_bytes / 1024).toFixed(1)} KB</> : "EVENT_LOG_PATH not set: file logging off") : "…"}</div>
                 {data && <Code className="text-zinc-300">{data.localfile}</Code>}
               </div>
               <div>
-                <div className="flex items-center gap-2 text-zinc-100 font-medium">2 · Syslog to the manager <Tag className="text-zinc-400 bg-white/5 border-white/10">phase 2</Tag></div>
+                <div className="flex items-center gap-2 text-zinc-100 font-medium">2 · Syslog to the manager <Tag className="text-zinc-400 bg-white/5 border-white/10">not built yet</Tag></div>
                 <p className="mt-1 mb-2">The WAF sends each event to the manager's remote syslog listener on 514/TCP. Your manager must be reachable from the internet and allow this host.</p>
                 {data && <Code className="text-zinc-300">{data.syslog}</Code>}
               </div>
