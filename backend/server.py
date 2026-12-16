@@ -231,10 +231,19 @@ def blocked_page(eid: str, reason: str) -> Response:
     return waf_page(403, "403 Forbidden", f"{reason}<br><br>Request ID: {eid}<br>If you think this is a mistake, contact the site owner with this ID.")
 
 
-async def process(site: dict, wreq: engine.WafRequest, body: bytes, source: str) -> tuple[Response, dict]:
+#async def process(site: dict, wreq: engine.WafRequest, body: bytes, source: str) -> tuple[Response, dict]:
+async def process(
+    site: dict,
+    wreq: engine.WafRequest,
+    body: bytes,
+    source: str,
+    public_base: Optional[str] = None
+) -> tuple[Response, dict]:
+
     start = time.perf_counter()
     eid = str(uuid.uuid4())
-    base = f"/api/s/{site['slug']}"
+#    base = f"/api/s/{site['slug']}"
+    base = public_base or f"/api/s/{site['slug']}"
     settings = await load_settings(profile_id(site))
     enforce = settings["mode"] == "enforce"
     jcfg = settings["jail"]
@@ -338,16 +347,29 @@ SANDBOX_CSP = "sandbox allow-scripts allow-forms allow-popups allow-modals allow
 PROXY_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE", "TRACK", "DEBUG", "PROPFIND", "PROPPATCH", "MKCOL", "COPY", "MOVE", "LOCK", "UNLOCK"]
 
 
+#@api_router.api_route("/s/{slug}", methods=PROXY_METHODS, include_in_schema=False)
+#@api_router.api_route("/s/{slug}/{path:path}", methods=PROXY_METHODS, include_in_schema=False)
+@app.api_route("/shop", methods=PROXY_METHODS, include_in_schema=False)
+@app.api_route("/shop/{path:path}", methods=PROXY_METHODS, include_in_schema=False)
 @api_router.api_route("/s/{slug}", methods=PROXY_METHODS, include_in_schema=False)
 @api_router.api_route("/s/{slug}/{path:path}", methods=PROXY_METHODS, include_in_schema=False)
-async def waf_proxy(slug: str, request: Request, path: str = ""):
+async def waf_proxy(request: Request, slug: str = "acme", path: str = ""):
+    raw = request.scope.get("raw_path", b"").decode("latin-1")
+
+    # Public alias for the built-in Sunflower Shop.
+    clean_route = raw.startswith("/shop")
+    if clean_route:
+        slug = "acme"
+        prefix = "/shop"
+    else:
+        prefix = f"/api/s/{slug}"
+
     site = await db.sites.find_one({"slug": slug}, {"_id": 0})
     if not site:
         return waf_page(404, "404 Unknown site", "No site with this name is configured on the WAF.")
     if not site.get("attached"):
         return waf_page(503, "503 Site detached", "This site is currently detached from WAF Lab, so the WAF does not forward traffic to it.")
-    raw = request.scope.get("raw_path", b"").decode("latin-1")
-    prefix = f"/api/s/{slug}"
+
     rel = raw[len(prefix):] if raw.startswith(prefix) else "/" + path
     rel = unquote(rel) or "/"
     body = await request.body()
@@ -362,7 +384,14 @@ async def waf_proxy(slug: str, request: Request, path: str = ""):
     wreq = engine.WafRequest(method=request.method, path=rel, query_string=request.url.query,
                              headers={k.lower(): v for k, v in request.headers.items()},
                              body=body_text, client_ip=client_ip_of(request), form=form, json_args=json_args)
-    resp, _ = await process(site, wreq, body, "proxy")
+#    resp, _ = await process(site, wreq, body, "proxy")
+    resp, _ = await process(
+        site,
+        wreq,
+        body,
+        "proxy",
+        public_base=prefix
+    )
     return resp
 
 
