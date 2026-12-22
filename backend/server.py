@@ -203,6 +203,139 @@ def spawn(coro) -> None:
     t.add_done_callback(_bg_tasks.discard)
 
 
+ML_ENGINE_URL = os.getenv("ML_ENGINE_URL", "http://ml-engine:8001")
+ML_TIMEOUT = 1.5
+ML_SEMAPHORE = asyncio.Semaphore(4)
+
+
+def build_ml_payload(wreq: engine.WafRequest) -> list[dict]:
+    """Extract sanitized, independent user-controlled components for shadow inference."""
+    components = []
+    max_components = 16
+    max_payload_length = 4096
+
+    def add_component(source: str, field_name: str, value) -> None:
+        if len(components) >= max_components:
+            return
+
+        if SECRET_FIELD_RX.search(str(field_name)):
+            return
+
+        if value is None or isinstance(value, (dict, list)):
+            return
+
+        payload = str(value).strip()
+
+        if not payload:
+            return
+
+        components.append({
+            "source": source,
+            "field": str(field_name)[:128],
+            "payload": payload[:max_payload_length],
+        })
+
+    # URL query parameter values
+    for key, value in parse_qsl(
+        wreq.query_string,
+        keep_blank_values=True,
+        max_num_fields=100,
+    ):
+        add_component("query", key, value)
+
+    # Parsed form values
+    for key, value in wreq.form.items():
+        add_component("form", key, value)
+
+    # Flattened JSON values
+    for key, value in wreq.json_args.items():
+        add_component("json", key, value)
+
+    return components
+
+
+async def run_ml_inference(eid: str, components: list[dict]) -> None:
+    acquired = False
+
+    try:
+        await asyncio.wait_for(
+            ML_SEMAPHORE.acquire(),
+            timeout=0.01,
+        )
+        acquired = True
+
+        component_results = []
+
+        for component in components:
+            response = await app.state.ml_client.post(
+                f"{ML_ENGINE_URL}/predict",
+                json={"payload": component["payload"]},
+            )
+            response.raise_for_status()
+
+            prediction = response.json()
+
+            component_results.append({
+                "source": component["source"],
+                "field": component["field"],
+                **prediction,
+            })
+
+        malicious_components = [
+            item for item in component_results
+            if item["prediction"] == "malicious"
+        ]
+
+        # Advisory aggregation only; never used for enforcement.
+        overall_prediction = (
+            "malicious" if malicious_components else "benign"
+        )
+
+        await db.events.update_one(
+            {"id": eid},
+            {"$set": {
+                "ml": {
+                    "status": "completed",
+                    "prediction": overall_prediction,
+                    "aggregation": "any_component_malicious",
+                    "component_count": len(component_results),
+                    "malicious_components": len(malicious_components),
+                    "components": component_results,
+                    "model": "codebert-onnx-quantized",
+                }
+            }},
+        )
+
+    except Exception as exc:
+        status = (
+            "timeout"
+            if isinstance(exc, (httpx.TimeoutException, asyncio.TimeoutError))
+            else "unavailable"
+        )
+
+        logger.warning(
+            "ML inference failed for event %s: %s",
+            eid,
+            type(exc).__name__,
+        )
+
+        with suppress(Exception):
+            await db.events.update_one(
+                {"id": eid},
+                {"$set": {
+                    "ml": {
+                        "status": status,
+                        "model": "codebert-onnx-quantized",
+                    }
+                }},
+            )
+
+    finally:
+        if acquired:
+            ML_SEMAPHORE.release()
+
+
+
 SECRET_HEADERS = {"authorization", "proxy-authorization", "x-api-key", "x-auth-token", "x-csrf-token"}
 SECRET_FIELD_RX = re.compile(r"pass|pwd|token|secret|api[_-]?key|auth|session|otp|card|cvv", re.I)
 
@@ -308,7 +441,14 @@ async def process(
         elif jail_reason:
             jail_reason = f"would jail: {jail_reason}"
 
+    ml_payload = build_ml_payload(wreq)
+
     event = {
+	"ml": {
+   	 	"status": "pending" if ml_payload else "skipped",
+    		"component_count": len(ml_payload),
+    		"model": "codebert-onnx-quantized",
+	},
         "id": eid, "ts": now_iso(), "created_at": datetime.now(timezone.utc), "site": site["slug"], "source": source,
         "client_ip": wreq.client_ip, "country": country, "country_name": country_name,
         "method": wreq.method, "path": wreq.path, "query": wreq.query_string,
@@ -323,6 +463,9 @@ async def process(
     }
     await db.events.insert_one(dict(event))
     await asyncio.to_thread(eventlog.write, siem.to_ecs(event))
+    if ml_payload:
+    	spawn(run_ml_inference(eid, ml_payload))
+
     if decoy:
         await tag_ip(wreq.client_ip, "honeypot-touched")
     if result["tools"]:
@@ -726,6 +869,7 @@ class FireIn(BaseModel):
     path: str = "/"
     query: str = ""
     body: str = ""
+    content_type: str = "application/x-www-form-urlencoded"
     user_agent: str = ""
     source_ip: str = ""
 
@@ -739,16 +883,60 @@ async def fire_one(site: dict, f: FireIn, caller_ip: str) -> tuple[Response, dic
         ipaddress.ip_address(ip)
     except ValueError:
         raise HTTPException(status_code=400, detail="Source IP must be a valid IP address")
-    headers = {"accept": "text/html,application/xhtml+xml,*/*;q=0.8", "x-waf-playground": "1"}
+
+    headers = {
+        "accept": "text/html,application/xhtml+xml,*/*;q=0.8",
+        "x-waf-playground": "1",
+    }
+
     if f.user_agent.strip() != "-":
         headers["user-agent"] = f.user_agent.strip() or BROWSER_UA
+
     method = f.method.upper()
     form = {}
+    json_args = {}
+
     if method in ("POST", "PUT", "PATCH") and f.body:
-        headers["content-type"] = "application/x-www-form-urlencoded"
-        form = dict(parse_qsl(f.body, keep_blank_values=True))
+        content_type = f.content_type.strip().lower()
+
+        if content_type not in (
+            "application/x-www-form-urlencoded",
+            "application/json",
+        ):
+            raise HTTPException(
+                status_code=400,
+                detail="Unsupported playground content type",
+            )
+
+        headers["content-type"] = content_type
+
+        if content_type == "application/x-www-form-urlencoded":
+            form = dict(parse_qsl(f.body, keep_blank_values=True))
+
+        elif content_type == "application/json":
+            try:
+                parsed_json = json.loads(f.body)
+            except (ValueError, TypeError):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Invalid JSON request body",
+                )
+
+            json_args = engine.flatten_json(parsed_json)
+
     path = "/" + f.path.lstrip("/")
-    wreq = engine.WafRequest(method=method, path=path, query_string=f.query, headers=headers, body=f.body, client_ip=ip, form=form)
+
+    wreq = engine.WafRequest(
+        method=method,
+        path=path,
+        query_string=f.query,
+        headers=headers,
+        body=f.body,
+        client_ip=ip,
+        form=form,
+        json_args=json_args,
+    )
+
     return await process(site, wreq, f.body.encode(), "playground")
 
 
@@ -939,9 +1127,32 @@ async def seed() -> None:
     await db.profiles.update_one({"id": "default"}, {"$setOnInsert": {"id": "default", "settings": engine.default_settings(), "updated_at": now_iso()}}, upsert=True)
 
 
+#@app.on_event("startup")
+#async def startup():
+#    app.state.index_task = asyncio.create_task(ensure_indexes())
+#    await seed()
+#    await auth.seed_admin(db)
+
+
+#@app.on_event("shutdown")
+#async def shutdown_db_client():
+#    app.state.index_task.cancel()
+#    with suppress(asyncio.CancelledError):
+#        await app.state.index_task
+#    client.close()
+
 @app.on_event("startup")
 async def startup():
     app.state.index_task = asyncio.create_task(ensure_indexes())
+
+    app.state.ml_client = httpx.AsyncClient(
+        timeout=httpx.Timeout(ML_TIMEOUT, connect=0.3),
+        limits=httpx.Limits(
+            max_connections=8,
+            max_keepalive_connections=4,
+        ),
+    )
+
     await seed()
     await auth.seed_admin(db)
 
@@ -949,6 +1160,10 @@ async def startup():
 @app.on_event("shutdown")
 async def shutdown_db_client():
     app.state.index_task.cancel()
+
     with suppress(asyncio.CancelledError):
         await app.state.index_task
+
+    await app.state.ml_client.aclose()
     client.close()
+

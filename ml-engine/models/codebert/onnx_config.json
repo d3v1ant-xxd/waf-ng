@@ -1,0 +1,17 @@
+{
+  "model_path": "/c1/new-models/model.onnx",
+  "quantized_model_path": "/c1/new-models/model_quantized.onnx",
+  "max_length": 256,
+  "tokenizer_path": "/c1/huggingface/codebert-base",
+  "labels": {
+    "0": "benign",
+    "1": "malicious"
+  },
+  "input_names": [
+    "input_ids",
+    "attention_mask"
+  ],
+  "output_names": [
+    "probabilities"
+  ]
+}

@@ -15,6 +15,20 @@ services:
       interval: 10s
       timeout: 5s
       retries: 10
+  ml-engine:
+    build: ./ml-engine
+    restart: unless-stopped
+    expose:
+      - "8001"
+    networks:
+      - ml-internal
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+
 
   backend:
     build: ./backend
@@ -33,12 +47,17 @@ services:
       ORIGIN_SECRET: ${ORIGIN_SECRET}
       TRUSTED_PROXIES: 172.28.0.20/32
       EVENT_LOG_PATH: /var/log/waf-lab/events.jsonl
+
+      ML_ENGINE_URL: http://ml-engine:8001
+
     volumes:
       - ./data/logs:/var/log/waf-lab
     networks:
       waf-internal:
       waf-edge:
         ipv4_address: 172.28.0.10
+      ml-internal:
+
     read_only: true
     tmpfs: [/tmp]
     cap_drop: [ALL]
@@ -70,6 +89,9 @@ networks:
     ipam:
       config:
         - subnet: 172.28.0.0/24
+  ml-internal:
+    internal: true
+
 
 volumes:
   mongo-data:
